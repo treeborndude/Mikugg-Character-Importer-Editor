@@ -114,8 +114,8 @@
     border-radius: 6px; padding: 7px 9px; font: inherit; }
   input[type=number]:focus, select:focus { outline: none; border-color: var(--accent); }
   #editDlg { width: min(940px, 95vw); }
-  .tabs { display: flex; gap: 4px; padding: 8px 18px 0; border-bottom: 1px solid var(--line); }
-  .tab { border-radius: 6px 6px 0 0; border-bottom: none; background: transparent; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; padding: 8px 18px 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
+  .tab { border-radius: 6px 6px 0 0; border-bottom: none; background: transparent; color: var(--muted); flex: 0 0 auto; white-space: nowrap; }
   .tab.on { background: var(--panel2); color: var(--text); border-color: var(--accent); }
   .pane[hidden] { display: none; }
   .pane { display: flex; flex-direction: column; gap: 12px; }
@@ -241,6 +241,7 @@ const Core = (() => {
     return c.card.data;
   }
   const getDescription = c => (c.card && c.card.data && c.card.data.description) || '';
+  const getExample = c => (c.card && c.card.data && c.card.data.mes_example) || '';
   const outfitsOf = c => {
     const ext = c.card && c.card.data && c.card.data.extensions;
     return (ext && ext.mikugg_v2 && ext.mikugg_v2.outfits) || [];
@@ -251,13 +252,16 @@ const Core = (() => {
   function sameText(a, b) { return norm(a) === norm(b); }
 
   /**
-   * Apply edits to a character in place. edits = { description, shortDescription, outfits: [text, ...] }
+   * Apply edits to a character in place. edits = { description, example, shortDescription, outfits: [text, ...] }
    * Returns true if anything changed.
    */
   function applyEdits(c, edits) {
     let changed = false;
     if (edits.description !== undefined && !sameText(edits.description, getDescription(c))) {
       ensureCard(c).description = edits.description; changed = true;
+    }
+    if (edits.example !== undefined && !sameText(edits.example, getExample(c))) {
+      ensureCard(c).mes_example = edits.example; changed = true;
     }
     if (edits.shortDescription !== undefined && !sameText(edits.shortDescription, c.short_description)) {
       c.short_description = edits.shortDescription; changed = true;
@@ -809,7 +813,7 @@ const Core = (() => {
     return JSON.stringify(data, null, m ? m[1] : 0);
   }
 
-  return { clone, uuid, getNovel, parse, characters, getDescription, outfitsOf, applyEdits, plan, transfer, transferOptions, charLorebooks, charIndicators, commitCopies, getNarration, charMemories, commitMemories, memoryOptions, referencesOf, deleteCharacter, serialize, sameText, fileInfo, planMemoriesOnly, transferMemories, memoryStatus, baseline, healthCheck };
+  return { clone, uuid, getNovel, parse, characters, getDescription, getExample, outfitsOf, applyEdits, plan, transfer, transferOptions, charLorebooks, charIndicators, commitCopies, getNarration, charMemories, commitMemories, memoryOptions, referencesOf, deleteCharacter, serialize, sameText, fileInfo, planMemoriesOnly, transferMemories, memoryStatus, baseline, healthCheck };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 </script>
@@ -930,7 +934,7 @@ if (typeof module !== 'undefined') module.exports = Core;
             el('span', { class: 'sd', text: c.short_description || '' })),
           c.hidden ? el('span', { class: 'badge', text: 'hidden' }) : null,
           issuesBy.has(c.id) ? el('button', { class: 'alert', title: 'This character may break in miku.gg: ' + issuesBy.get(c.id).map(i => i.text).join(' ') + ' Click for details.', text: '!', onclick: () => openIssues(k, c.id) }) : null,
-          el('button', { class: 'small', title: 'Edit description, lorebooks, indicators and memories', text: 'Edit', onclick: () => openEditor(k, c.id) }),
+          el('button', { class: 'small', title: 'Edit description, dialogue examples, lorebooks, indicators and memories', text: 'Edit', onclick: () => openEditor(k, c.id) }),
           el('button', {
             class: 'small', title: 'Send this character to File ' + other(k), disabled: slots[other(k)].data ? null : 'disabled',
             text: k === 'A' ? 'Send to B →' : '← Send to A', onclick: () => openTransfer(k, c.id)
@@ -1070,12 +1074,16 @@ if (typeof module !== 'undefined') module.exports = Core;
 
     // ----- Description tab
     const desc = el('textarea', { class: 'big', spellcheck: 'false' }); desc.value = Core.getDescription(c);
+    const example = el('textarea', { class: 'big', spellcheck: 'false' }); example.value = Core.getExample(c);
     const short = el('textarea', { class: 'mid', style: 'min-height:60px', spellcheck: 'false' }); short.value = c.short_description || '';
     const outfits = Core.outfitsOf(c);
     const outAreas = outfits.map(o => { const t = el('textarea', { class: 'mid', spellcheck: 'false' }); t.value = o.description || ''; return t; });
     const counter = el('span', { class: 'grow' });
-    const upd = () => { counter.textContent = desc.value.length + ' characters in description'; };
-    desc.addEventListener('input', upd); upd();
+    let curTab = 'desc';
+    const upd = () => {
+      counter.textContent = curTab === 'ex' ? example.value.length + ' characters in dialogue examples' : desc.value.length + ' characters in description';
+    };
+    desc.addEventListener('input', upd); example.addEventListener('input', upd); upd();
     const descPane = el('div', { class: 'pane' },
       fld('Description', desc),
       el('details', {},
@@ -1083,6 +1091,11 @@ if (typeof module !== 'undefined') module.exports = Core;
         el('div', {}, el('label', { class: 'f', text: 'Short description (shown in lists)' }), short),
         ...outfits.map((o, i) => el('div', { style: 'margin-top:10px' }, el('label', { class: 'f', text: 'Outfit: ' + (o.name || '(unnamed)') }), outAreas[i]))
       ));
+
+    // ----- Dialogue examples tab
+    const examplePane = el('div', { class: 'pane', hidden: 'hidden' },
+      el('div', { class: 'muted', style: 'margin-bottom:8px', text: 'Sample conversations that show the AI how this character talks. Start each example with <START>, then lines beginning {{user}}: and {{char}}: (keep those two tags exactly as they are, miku.gg swaps in the real names).' }),
+      fld('Dialogue examples', example));
 
     // ----- Lorebooks tab (character-specific only; working copies)
     const lore = Core.charLorebooks(s.data, charId);
@@ -1217,19 +1230,19 @@ if (typeof module !== 'undefined') module.exports = Core;
       memBody);
 
     // ----- tabs
-    const panes = { desc: descPane, lore: lorePane, ind: indPane };
+    const panes = { desc: descPane, ex: examplePane, lore: lorePane, ind: indPane };
     if (mem.hasNarration) panes.mem = memPane;
     const tabBtns = {};
-    const showTab = key => { for (const [kk, p] of Object.entries(panes)) { p.hidden = kk !== key; tabBtns[kk].classList.toggle('on', kk === key); } counter.style.visibility = key === 'desc' ? 'visible' : 'hidden'; };
+    const showTab = key => { for (const [kk, p] of Object.entries(panes)) { p.hidden = kk !== key; tabBtns[kk].classList.toggle('on', kk === key); } curTab = key; upd(); counter.style.visibility = (key === 'desc' || key === 'ex') ? 'visible' : 'hidden'; };
     const tabs = el('div', { class: 'tabs' });
-    const tabDefs = [['desc', 'Description'], ['lore', 'Lorebooks (' + loreCopies.length + ')'], ['ind', 'Indicators (' + (inds.items.length + inds.banks.reduce((a, b) => a + b.variables.length, 0)) + ')']];
+    const tabDefs = [['desc', 'Description'], ['ex', 'Dialogue examples'], ['lore', 'Lorebooks (' + loreCopies.length + ')'], ['ind', 'Indicators (' + (inds.items.length + inds.banks.reduce((a, b) => a + b.variables.length, 0)) + ')']];
     if (mem.hasNarration) tabDefs.push(['mem', 'Memories (' + mem.total + ')']);
     tabDefs.forEach(([key, label]) => {
       tabBtns[key] = el('button', { class: 'tab', text: label, onclick: () => showTab(key) }); tabs.append(tabBtns[key]);
     });
 
     const save = () => {
-      const descChanged = Core.applyEdits(c, { description: desc.value, shortDescription: short.value, outfits: outAreas.map(t => t.value) });
+      const descChanged = Core.applyEdits(c, { description: desc.value, example: example.value, shortDescription: short.value, outfits: outAreas.map(t => t.value) });
       const n = Core.commitCopies(s.data, { lorebooks: loreCopies.map(x => x.copy), indicators: [...indClones.values()], variables: [...varClones.values()] });
       const nm = mem.hasNarration ? Core.commitMemories(s.data, memBlocks.map(b => {
         const kept = b.copy.sentences.map(x => x.__i);
@@ -1248,7 +1261,7 @@ if (typeof module !== 'undefined') module.exports = Core;
       el('div', { class: 'dlg-head' }, el('div', {}, el('h2', { text: c.name }), el('div', { text: 'File ' + k + ' · ' + s.name })),
         el('div', { class: 'row' }, el('button', { text: 'Cancel', onclick: () => dlg.close() }), el('button', { class: 'primary savebtn', text: '✔ Save changes', onclick: save }))),
       tabs,
-      el('div', { class: 'dlg-body' }, descPane, lorePane, indPane, memPane),
+      el('div', { class: 'dlg-body' }, descPane, examplePane, lorePane, indPane, memPane),
       el('div', { class: 'dlg-foot' }, counter,
         el('button', { text: 'Cancel', onclick: () => dlg.close() }),
         el('button', { class: 'primary savebtn', text: '✔ Save changes', onclick: save }))

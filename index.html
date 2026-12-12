@@ -78,6 +78,7 @@
   ul.chars { list-style: none; margin: 0; padding: 0; max-height: 68vh; overflow-y: auto; }
   ul.chars li { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
   ul.chars li:last-child { border-bottom: none; }
+  @media (max-width: 600px) { ul.chars li { flex-wrap: wrap; } ul.chars li .cname { flex: 1 1 100%; } }
   ul.chars li:hover { background: var(--panel2); }
   ul.chars li.flash { animation: flash 2.4s ease-out; }
   @keyframes flash { 0%, 40% { background: rgba(76,195,138,.28); } 100% { background: transparent; } }
@@ -275,6 +276,13 @@ const Core = (() => {
     return changed;
   }
 
+  /** Make a hidden character visible again. Returns true if it was hidden. */
+  function unhide(data, charId) {
+    const c = characters(data).find(x => x.id === charId);
+    if (!c || !c.hidden) return false;
+    c.hidden = false; return true;
+  }
+
   const byId = arr => new Map((arr || []).map(x => [x.id, x]));
   // pick = { lorebooks: [ids], indicators: [ids], banks: [ids] }. A missing list means "everything".
   const wants = (pick, key, id) => !pick || !pick[key] || pick[key].includes(id);
@@ -379,7 +387,7 @@ const Core = (() => {
     if (!ch) throw new Error('Character not found in source file.');
     const existingIndex = dN.characters.findIndex(c => c.id === charId);
     const p = {
-      charName: ch.name, existingIndex, conflict: existingIndex >= 0,
+      charName: ch.name, existingIndex, conflict: existingIndex >= 0, unhidden: !!ch.hidden,
       lorebooksAdd: [], lorebooksReuse: 0, lorebooksSkipped: 0,
       indicatorsAdd: [], indicatorsReuse: 0, indicatorsSkipped: 0,
       variablesAdd: [], banksAdd: [], bankLinks: [], banksReuse: 0, banksSkipped: 0, warnings: [],
@@ -452,6 +460,7 @@ const Core = (() => {
     const sN = getNovel(src), dN = getNovel(dst);
     const ch = clone(sN.characters.find(c => c.id === charId));
     const mode = p.conflict ? (opts.mode || 'copy') : 'new';
+    if (ch.hidden) ch.hidden = false;   // a hidden character would be invisible in the new novel, so it arrives visible
 
     for (const k of ['lorebooks', 'indicators', 'variables', 'variableBanks']) if (!Array.isArray(dN[k])) dN[k] = [];
 
@@ -813,7 +822,7 @@ const Core = (() => {
     return JSON.stringify(data, null, m ? m[1] : 0);
   }
 
-  return { clone, uuid, getNovel, parse, characters, getDescription, getExample, outfitsOf, applyEdits, plan, transfer, transferOptions, charLorebooks, charIndicators, commitCopies, getNarration, charMemories, commitMemories, memoryOptions, referencesOf, deleteCharacter, serialize, sameText, fileInfo, planMemoriesOnly, transferMemories, memoryStatus, baseline, healthCheck };
+  return { clone, uuid, getNovel, parse, characters, getDescription, getExample, unhide, outfitsOf, applyEdits, plan, transfer, transferOptions, charLorebooks, charIndicators, commitCopies, getNarration, charMemories, commitMemories, memoryOptions, referencesOf, deleteCharacter, serialize, sameText, fileInfo, planMemoriesOnly, transferMemories, memoryStatus, baseline, healthCheck };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 </script>
@@ -933,6 +942,7 @@ if (typeof module !== 'undefined') module.exports = Core;
             el('span', { class: 'nm', text: c.name || '(unnamed)' }),
             el('span', { class: 'sd', text: c.short_description || '' })),
           c.hidden ? el('span', { class: 'badge', text: 'hidden' }) : null,
+          c.hidden ? el('button', { class: 'small', title: 'Make this character visible again in File ' + k, text: 'Unhide', onclick: () => unhideChar(k, c.id) }) : null,
           issuesBy.has(c.id) ? el('button', { class: 'alert', title: 'This character may break in miku.gg: ' + issuesBy.get(c.id).map(i => i.text).join(' ') + ' Click for details.', text: '!', onclick: () => openIssues(k, c.id) }) : null,
           el('button', { class: 'small', title: 'Edit description, dialogue examples, lorebooks, indicators and memories', text: 'Edit', onclick: () => openEditor(k, c.id) }),
           el('button', {
@@ -1271,6 +1281,15 @@ if (typeof module !== 'undefined') module.exports = Core;
     dlg.showModal(); desc.focus();
   }
 
+  // ---------- unhide a hidden character ----------
+  function unhideChar(k, charId) {
+    const s = slots[k];
+    const c = Core.characters(s.data).find(x => x.id === charId);
+    if (!c || !Core.unhide(s.data, charId)) return;
+    s.dirty = true; s.undo = null; s.flashId = charId; render(k);
+    toast('“' + c.name + '” is no longer hidden in File ' + k + '. Remember to download the file.');
+  }
+
   // ---------- problems that may break a character ----------
   function openIssues(k, charId) {
     const s = slots[k], dlg = $('#issueDlg');
@@ -1376,6 +1395,7 @@ if (typeof module !== 'undefined') module.exports = Core;
       const p = Core.plan(src.data, charId, dst.data, { pick: pickArg(), memories: [...picked.memories], memoryPlacement: memPlacement });
       const ul = el('ul'); const li = t => ul.append(el('li', { text: t }));
       li('The character itself: description, outfits, emotions, images and settings.');
+      if (p.unhidden) li('This character is hidden in File ' + from + '. It will be unhidden in File ' + to + '.');
       if (p.lorebooksAdd.length) li('Lorebooks copied: ' + p.lorebooksAdd.map(l => l.name || l.id).join(', '));
       if (p.indicatorsAdd.length) li('Indicators copied: ' + plural(p.indicatorsAdd.length, 'indicator') + ', with ' + plural(p.variablesAdd.length, 'variable') + (p.banksAdd.length ? ' and bank ' + p.banksAdd.map(b => '“' + b.name + '”').join(', ') : ''));
       else if (p.variablesAdd.length) li('Variables copied: ' + p.variablesAdd.length);
@@ -1463,7 +1483,7 @@ if (typeof module !== 'undefined') module.exports = Core;
       dlg.close();
       dst.dirty = true; dst.undo = null; dst.flashId = res.newId; dst.filter = '';
       render(to);
-      toast('“' + res.plan.charName + '” ' + (res.mode === 'replace' ? 'replaced in' : 'added to the bottom of') + ' File ' + to + (res.plan.memoriesAdd.length ? ' with ' + plural(res.plan.memoriesAdd.length, 'memory', 'memories') : '') + '. Download File ' + to + ' to keep it.');
+      toast('“' + res.plan.charName + '” ' + (res.mode === 'replace' ? 'replaced in' : 'added to the bottom of') + ' File ' + to + (res.plan.memoriesAdd.length ? ' with ' + plural(res.plan.memoriesAdd.length, 'memory', 'memories') : '') + (res.plan.unhidden ? ' (unhidden)' : '') + '. Download File ' + to + ' to keep it.');
     };
 
     dlg.replaceChildren(el('div', { class: 'dlg' },
